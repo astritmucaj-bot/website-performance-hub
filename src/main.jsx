@@ -442,14 +442,13 @@ function App() {
     [rawSeoPageRows]
   );
 
+  const searchConsoleHostnames = new Set(
+    rawSeoPageRows.flatMap(row => row.hostnames || [])
+  );
   const hasHostnameSplit =
     site === "drastritmucaj.com" &&
-    rawSeoPageRows.some(row => row.page.includes("www.")) &&
-    rawSeoPageRows.some(
-      row =>
-        row.page.includes("drastritmucaj.com") &&
-        !row.page.includes("www.")
-    );
+    searchConsoleHostnames.has("www.drastritmucaj.com") &&
+    searchConsoleHostnames.has("drastritmucaj.com");
 
   const opportunities = [
     ...(hasHostnameSplit
