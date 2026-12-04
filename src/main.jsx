@@ -289,9 +289,11 @@ function App() {
       setError("");
 
       try {
-        const response = await fetch(API_URL, {
-          signal: controller.signal
-        });
+        const selectedApiSite = trafficSiteParam(site);
+        const response = await fetch(
+          `${API_URL}?site=${encodeURIComponent(selectedApiSite)}`,
+          { signal: controller.signal }
+        );
 
         if (!response.ok) {
           throw new Error(`API returned ${response.status}`);
@@ -351,7 +353,7 @@ function App() {
     loadSearchConsole();
 
     return () => controller.abort();
-  }, [refreshKey]);
+  }, [site, refreshKey]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -479,8 +481,7 @@ function App() {
       }))
   ].slice(0, 3);
 
-  // Summary metrics always come from the hostname-filtered traffic endpoint.
-  // The unfiltered GA4 report is still used for page-level data.
+  // Summary metrics and page-level rows are both scoped to the selected hostname.
   const selectedPageUsers = Number(trafficData?.siteUsers || 0);
   const selectedPageSessions = Number(trafficData?.siteSessions || 0);
   const selectedPageViews = Number(trafficData?.sitePageViews || 0);
@@ -508,9 +509,9 @@ function App() {
       .slice(0, 1)
       .map(row => ({
         title: "Content decay detected",
-        text: `${shortPageUrl(row.page)} lost ${Math.abs(Number(row.clickChangePct || 0)).toFixed(0)}% of clicks versus the previous period (${formatNumber(row.baselineClicks)} → ${formatNumber(row.recentClicks)}).`,
+        text: `${shortPageUrl(row.page)} lost ${Math.abs(Number(row.clickChangePct || 0)).toFixed(0)}% of clicks (${formatNumber(row.baselineClicks)} → ${formatNumber(row.recentClicks)}). Impressions changed ${Number(row.impressionChangePct || 0) >= 0 ? "+" : ""}${Number(row.impressionChangePct || 0).toFixed(0)}%; average position ${Number(row.baselinePosition || 0).toFixed(1)} → ${row.recentPosition == null ? "no recent impressions" : Number(row.recentPosition).toFixed(1)}.`,
         tone: "amber",
-        evidence: "Compared with the previous same-length Search Console period."
+        evidence: `Two consecutive 30-day Search Console periods; ${row.confidence || "moderate"} confidence based on baseline volume.`
       })),
     ...seoQueryRows
       .filter(row =>
@@ -725,20 +726,18 @@ function App() {
     .filter(e => ["click_whatsapp", "click_phone", "contact_submit"].includes(e.name))
     .reduce((sum, e) => sum + e.count, 0);
 
-  const monthlyRows = (trafficData?.monthly || []).slice(-7);
-  const currentMonth = monthlyRows[monthlyRows.length - 1];
-  const previousMonth = monthlyRows[monthlyRows.length - 2];
-  const monthlyChanges = currentMonth && previousMonth ? {
-    users: monthChange(currentMonth.users, previousMonth.users),
-    sessions: monthChange(currentMonth.sessions, previousMonth.sessions),
-    pageviews: monthChange(currentMonth.pageviews, previousMonth.pageviews),
-    engagement: (Number(currentMonth.engagementRate || 0) - Number(previousMonth.engagementRate || 0)) * 100
+  const monthComparison = trafficData?.monthComparison || null;
+  const monthlyChanges = monthComparison ? {
+    users: monthChange(monthComparison.current.users, monthComparison.previous.users),
+    sessions: monthChange(monthComparison.current.sessions, monthComparison.previous.sessions),
+    pageviews: monthChange(monthComparison.current.pageviews, monthComparison.previous.pageviews),
+    engagement: (Number(monthComparison.current.engagementRate || 0) - Number(monthComparison.previous.engagementRate || 0)) * 100
   } : null;
 
   const anomalies = [
-    monthlyChanges?.users != null && Math.abs(monthlyChanges.users) >= 25 ? { label: "Users changed sharply", value: monthlyChanges.users, tone: monthlyChanges.users < 0 ? "amber" : "green" } : null,
-    monthlyChanges?.sessions != null && Math.abs(monthlyChanges.sessions) >= 25 ? { label: "Sessions changed sharply", value: monthlyChanges.sessions, tone: monthlyChanges.sessions < 0 ? "amber" : "green" } : null,
-    monthlyChanges?.pageviews != null && Math.abs(monthlyChanges.pageviews) >= 25 ? { label: "Page views changed sharply", value: monthlyChanges.pageviews, tone: monthlyChanges.pageviews < 0 ? "amber" : "green" } : null
+    monthlyChanges?.users != null && Math.abs(monthlyChanges.users) >= 25 ? { label: "Users changed sharply · month-to-date", value: monthlyChanges.users, tone: monthlyChanges.users < 0 ? "amber" : "green" } : null,
+    monthlyChanges?.sessions != null && Math.abs(monthlyChanges.sessions) >= 25 ? { label: "Sessions changed sharply · month-to-date", value: monthlyChanges.sessions, tone: monthlyChanges.sessions < 0 ? "amber" : "green" } : null,
+    monthlyChanges?.pageviews != null && Math.abs(monthlyChanges.pageviews) >= 25 ? { label: "Page views changed sharply · month-to-date", value: monthlyChanges.pageviews, tone: monthlyChanges.pageviews < 0 ? "amber" : "green" } : null
   ].filter(Boolean);
 
   const contentScores = contentRows
@@ -785,7 +784,12 @@ function App() {
             shortPageUrl(decaySignals[0].page) +
             " is down " +
             Math.abs(Number(decaySignals[0].clickChangePct || 0)).toFixed(0) +
-            "% in clicks versus the previous period.",
+            "% in clicks; impressions changed " +
+            (Number(decaySignals[0].impressionChangePct || 0) >= 0 ? "+" : "") +
+            Number(decaySignals[0].impressionChangePct || 0).toFixed(0) +
+            "%. Confidence: " +
+            (decaySignals[0].confidence || "moderate") +
+            ".",
           tone: "amber"
         }]
       : []),
@@ -885,7 +889,7 @@ function App() {
         </nav>
 
         <div className="side-foot">
-          V7.5 • Live GA4 + GSC
+          V8.0 • Live GA4 + GSC
           <br />
           <span>Insights engine active</span>
         </div>
@@ -1050,9 +1054,11 @@ function App() {
             <div className="search-grid" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
               <div className="search-item">
                 <span>Google Search</span>
-                <b>{searchData ? formatNumber(searchData.clicks) : "—"}</b>
+                <b>{site === "drastritmucaj.com" && searchData ? formatNumber(searchData.clicks) : "—"}</b>
                 <small>
-                  {searchData
+                  {site !== "drastritmucaj.com"
+                    ? "Search Console is connected only to drastritmucaj.com"
+                    : searchData
                     ? `${formatNumber(searchData.impressions)} impressions · ${formatPercent(searchData.ctr)} CTR · last 30 days through ${searchData.dataThrough || "yesterday"}`
                     : "Waiting for Search Console"}
                 </small>
@@ -1103,8 +1109,7 @@ function App() {
               <div>
                 <b>Google Site selected</b>
                 <span>
-                  Page-level GA4 data is included here. The current traffic endpoint does not yet isolate
-                  Google Site by hostname for sources, countries and daily trend, so those breakdowns are not fabricated.
+                  GA4 traffic and page-level data are filtered to the sites.google.com hostname. Search Console is currently connected only to drastritmucaj.com.
                 </span>
               </div>
             </div>
@@ -1269,18 +1274,44 @@ function App() {
                 <div className="panel-head">
                   <div>
                     <h2>Monthly performance</h2>
-                    <p>Real GA4 monthly comparison · last 6 months</p>
+                    <p>Completed months plus a like-for-like month-to-date comparison</p>
                   </div>
                   <BarChart3 size={20} />
                 </div>
 
+                {monthComparison && (
+                  <div className="search-grid" style={{ marginBottom: 14 }}>
+                    <div className="search-item">
+                      <span>Users · month to date</span>
+                      <b>{monthlyChanges?.users == null ? "—" : `${monthlyChanges.users >= 0 ? "+" : ""}${monthlyChanges.users.toFixed(0)}%`}</b>
+                      <small>{formatNumber(monthComparison.current.users)} vs {formatNumber(monthComparison.previous.users)} · same {monthComparison.daysCompared} days</small>
+                    </div>
+                    <div className="search-item">
+                      <span>Sessions · month to date</span>
+                      <b>{monthlyChanges?.sessions == null ? "—" : `${monthlyChanges.sessions >= 0 ? "+" : ""}${monthlyChanges.sessions.toFixed(0)}%`}</b>
+                      <small>{formatNumber(monthComparison.current.sessions)} vs {formatNumber(monthComparison.previous.sessions)}</small>
+                    </div>
+                    <div className="search-item">
+                      <span>Page views · month to date</span>
+                      <b>{monthlyChanges?.pageviews == null ? "—" : `${monthlyChanges.pageviews >= 0 ? "+" : ""}${monthlyChanges.pageviews.toFixed(0)}%`}</b>
+                      <small>{formatNumber(monthComparison.current.pageviews)} vs {formatNumber(monthComparison.previous.pageviews)}</small>
+                    </div>
+                    <div className="search-item">
+                      <span>Engagement rate</span>
+                      <b>{monthlyChanges?.engagement == null ? "—" : `${monthlyChanges.engagement >= 0 ? "+" : ""}${monthlyChanges.engagement.toFixed(1)} pp`}</b>
+                      <small>Current vs previous matching period</small>
+                    </div>
+                  </div>
+                )}
+
                 {monthly.length ? (
                   <div className="data-table">
                     {monthly.slice(-6).map((row, i, rows) => {
+                      const isCurrentMonth = row.month === monthComparison?.currentMonth;
                       const previous = rows[i - 1];
-                      const usersChange = monthChange(row.users, previous?.users);
-                      const sessionsChange = monthChange(row.sessions, previous?.sessions);
-                      const viewsChange = monthChange(row.pageviews, previous?.pageviews);
+                      const usersChange = isCurrentMonth ? null : monthChange(row.users, previous?.users);
+                      const sessionsChange = isCurrentMonth ? null : monthChange(row.sessions, previous?.sessions);
+                      const viewsChange = isCurrentMonth ? null : monthChange(row.pageviews, previous?.pageviews);
 
                       return (
                         <div className="data-row" key={row.month}>
@@ -1291,6 +1322,7 @@ function App() {
                               {formatNumber(row.sessions)} sessions ·{" "}
                               {formatNumber(row.pageviews)} views ·{" "}
                               {formatPercent(row.engagementRate)} engagement
+                              {isCurrentMonth ? " · month to date (in progress)" : ""}
                             </small>
                           </div>
 
@@ -1314,7 +1346,7 @@ function App() {
               <div className="two" style={{ marginTop: 18 }}>
               <section className="panel" id="v73-actions" style={{ marginBottom: 18 }}>
           <div className="panel-head">
-            <div><h2>V7.5 — What should I do next?</h2><p>Prioritized actions from traffic, SEO, content and conversion signals</p></div>
+            <div><h2>V8.0 — What should I do next?</h2><p>Prioritized actions from traffic, SEO, content and conversion signals</p></div>
             <Lightbulb size={20} />
           </div>
           {priorityActions.length ? priorityActions.map((item, i) => (
@@ -2030,7 +2062,7 @@ function App() {
         </section>
 
         <footer>
-          Website Performance Hub <span>•</span> V7.5 · Live GA4 +
+          Website Performance Hub <span>•</span> V8.0 · Live GA4 +
           Search Console · Insights engine active
         </footer>
       </main>
