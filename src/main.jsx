@@ -726,6 +726,8 @@ function App() {
     .reduce((sum, e) => sum + e.count, 0);
 
   const monthComparison = trafficData?.monthComparison || null;
+  const now = new Date();
+  const currentCalendarMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`;
   const monthlyChanges = monthComparison ? {
     users: monthChange(monthComparison.current.users, monthComparison.previous.users),
     sessions: monthChange(monthComparison.current.sessions, monthComparison.previous.sessions),
@@ -972,6 +974,18 @@ function App() {
             </button>
           </div>
         </section>
+
+        {trafficData && trafficData.version !== "8.0" && (
+          <div className="notice" style={{ marginTop: 12 }}>
+            <Lightbulb size={16} />
+            <div>
+              <b>V8.0 API update still needs publishing</b>
+              <span>
+                The dashboard is V8.0, but the Worker is reporting {trafficData.version || "an older, unversioned API"}. Publish the Worker from its repository with npx wrangler deploy before relying on the new hostname filtering, month-to-date comparison and decay analysis.
+              </span>
+            </div>
+          </div>
+        )}
 
         {loading && (
           <div className="loading">
@@ -1306,7 +1320,7 @@ function App() {
                 {monthly.length ? (
                   <div className="data-table">
                     {monthly.slice(-6).map((row, i, rows) => {
-                      const isCurrentMonth = row.month === monthComparison?.currentMonth;
+                      const isCurrentMonth = row.month === (monthComparison?.currentMonth || currentCalendarMonth);
                       const previous = rows[i - 1];
                       const usersChange = isCurrentMonth ? null : monthChange(row.users, previous?.users);
                       const sessionsChange = isCurrentMonth ? null : monthChange(row.sessions, previous?.sessions);
