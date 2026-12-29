@@ -140,8 +140,8 @@ function App() {
     };
 
     Promise.all([
-      load("ga4", API_URL + "?days=" + range, setGa4Data),
-      load("traffic", TRAFFIC_API_URL + "?days=" + range, setTrafficData),
+      load("ga4", API_URL + "?site=drastritmucaj.com&days=" + range, setGa4Data),
+      load("traffic", TRAFFIC_API_URL + "?site=drastritmucaj.com&days=" + range, setTrafficData),
       load("search", SEARCH_API_URL + "?days=" + range, setSearchData)
     ]).then(() => {
       if (!signal.aborted) setLastUpdated(new Date());
