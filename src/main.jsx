@@ -84,7 +84,7 @@ function PanelTitle({ eyebrow, title, description, icon: Icon, action }) {
         <h2>{Icon && <Icon size={18} />} {title}</h2>
         {description && <p>{description}</p>}
       </div>
-      {action || (Icon && <span className="panel-icon"><Icon size={19} /></span>)}
+{action || null}
     </div>
   );
 }
